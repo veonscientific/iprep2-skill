@@ -13,9 +13,11 @@ liquid-handling instrument. With it installed, Claude can:
 Each release of this skill is built from one release of the instrument software and carries
 the same version number. The current skill is built for:
 
+<!-- versions -->
 | Instrument software | REST API | Scripting API | Events |
 | --- | --- | --- | --- |
 | 1.0.0-rc13 | 0.41.0 | 0.23.0 | 4.0.0 |
+<!-- /versions -->
 
 `GET /api/v1/system/info` reports what an instrument runs. If the scripting API version differs
 from the one above, install the release of this skill that matches your instrument.
@@ -57,6 +59,12 @@ and keep the instrument's API on your lab network.
 - Documentation: https://docs.veonscientific.com
 - Labware library: https://labware.veonscientific.com
 - Support: contact Veon Scientific through https://veonscientific.com
+
+## Licence
+
+[MIT](LICENSE).
+
+## Changes
 
 The files here are generated from the instrument software. Changes made in this repository
 are overwritten by the next release, so send corrections to Veon Scientific instead.

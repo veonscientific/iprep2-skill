@@ -13,7 +13,9 @@
       "description": "Write, check and troubleshoot protocol scripts for the i.prep 2 liquid-handling instrument, and use its REST and WebSocket APIs.",
       "source": "./",
       "strict": false,
-      "skills": ["./iprep2"]
+      "skills": [
+        "./iprep2"
+      ]
     }
   ]
 }
