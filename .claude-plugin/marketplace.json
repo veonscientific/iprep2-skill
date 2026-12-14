@@ -1,0 +1,19 @@
+{
+  "name": "veon-scientific",
+  "owner": {
+    "name": "Veon Scientific"
+  },
+  "metadata": {
+    "description": "Claude skills for Veon Scientific instruments",
+    "version": "1.0.0-rc13"
+  },
+  "plugins": [
+    {
+      "name": "iprep2",
+      "description": "Write, check and troubleshoot protocol scripts for the i.prep 2 liquid-handling instrument, and use its REST and WebSocket APIs.",
+      "source": "./",
+      "strict": false,
+      "skills": ["./iprep2"]
+    }
+  ]
+}

@@ -1,0 +1,2260 @@
+asyncapi: 2.6.0
+info:
+  title: i.prep WebSocket Streams
+  version: 4.0.0
+  description: |
+    WebSocket streams emitted by the i.prep server.
+
+    Runtime events are available on `/api/v1/ws/events`.
+
+    Sensor capture telemetry is available on `/api/v1/ws/pressure`.
+    The pressure stream accepts optional query parameters:
+    - `channels=1,2`
+    - `sensors=pressure,capacitive`
+    - `captures=lld,aspirate,dispense`
+
+    If `sensors` is omitted, the pressure stream defaults to `pressure`, and if
+    `captures` is omitted, to `lld`.
+
+    An upgrade that is refused is answered over HTTP, in the REST API's error
+    envelope, before any stream opens. A `channels` that is not a list of
+    channel numbers, or a `sensors` or `captures` naming a value the stream does
+    not have, is a 400 with a `VALIDATION.*` code and `field` naming the parameter. A
+    request to either stream that is not a WebSocket handshake is a 400
+    `VALIDATION.MALFORMED`.
+
+    An instrument can be locked so that only paired clients may use it. A
+    locked instrument refuses the upgrade on both streams with a coded 401
+    unless the request carries the same access key, in the same
+    `Authorization: Bearer <key>` header, as the REST API: error code
+    `ACCESS.KEY_REQUIRED` when there is no key, and `ACCESS.KEY_NOT_RECOGNISED`
+    when the key is not paired with the instrument. An open instrument checks
+    nothing.
+
+    A stream stays open only while the access it was opened with lasts. The
+    instrument closes it with close code `1008` (Policy Violation) and the
+    reason `access withdrawn` when the key it was opened with is revoked,
+    when every key is cleared at the instrument, and, for a stream opened
+    with no key while the instrument was open, when the instrument is
+    locked. The reason is the same in every case. To learn which, reconnect:
+    the upgrade is refused with the coded 401 that says whether to pair
+    (`ACCESS.KEY_REQUIRED`) or that this client's key is no longer paired
+    (`ACCESS.KEY_NOT_RECOGNISED`). A stream on an instrument cleared back to
+    open is refused nothing, so the reconnect succeeds.
+servers:
+  local:
+    url: ws://localhost:11011
+    protocol: ws
+    description: The instrument; replace localhost with its hostname or address
+channels:
+  /api/v1/ws/events:
+    description: Runtime event stream for pipette, run, protocol, LED, intervention, network, startup and update events.
+    subscribe:
+      operationId: receiveRuntimeEvents
+      summary: Receive runtime events from the server
+      message:
+        oneOf:
+          - $ref: '#/components/messages/PipetteInitialised'
+          - $ref: '#/components/messages/TipPresentChange'
+          - $ref: '#/components/messages/PipetteAspirateStart'
+          - $ref: '#/components/messages/PipetteAspirateComplete'
+          - $ref: '#/components/messages/PipetteAspirateFailed'
+          - $ref: '#/components/messages/PipetteDispenseStart'
+          - $ref: '#/components/messages/PipetteDispenseComplete'
+          - $ref: '#/components/messages/PipetteDispenseFailed'
+          - $ref: '#/components/messages/RunCreated'
+          - $ref: '#/components/messages/RunUpdated'
+          - $ref: '#/components/messages/RunDeleted'
+          - $ref: '#/components/messages/NetworkChanged'
+          - $ref: '#/components/messages/StartupCompleted'
+          - $ref: '#/components/messages/StoChanged'
+          - $ref: '#/components/messages/UpdateStateChanged'
+          - $ref: '#/components/messages/ProtocolCreated'
+          - $ref: '#/components/messages/ProtocolUpdated'
+          - $ref: '#/components/messages/LiquidClassCreated'
+          - $ref: '#/components/messages/LiquidClassUpdated'
+          - $ref: '#/components/messages/LiquidClassDeleted'
+          - $ref: '#/components/messages/LedStateChanged'
+          - $ref: '#/components/messages/DownLightChanged'
+          - $ref: '#/components/messages/UptimeTick'
+          - $ref: '#/components/messages/RunInterventionRequested'
+          - $ref: '#/components/messages/RunInterventionResolved'
+          - $ref: '#/components/messages/MotorMoveStarted'
+          - $ref: '#/components/messages/MotorMoveCompleted'
+          - $ref: '#/components/messages/MotorMoveFailed'
+          - $ref: '#/components/messages/MotorMoveCancelled'
+          - $ref: '#/components/messages/ComponentVolumeAspirated'
+          - $ref: '#/components/messages/ComponentVolumeDispensed'
+          - $ref: '#/components/messages/TipPickup'
+          - $ref: '#/components/messages/TipEject'
+  /api/v1/ws/pressure:
+    description: |
+      Sensor capture telemetry stream for buffered and live pressure/capacitive captures.
+
+      Optional query parameters:
+      - `channels`: comma-separated channel ids to include
+      - `sensors`: comma-separated sensor types; supported values are `pressure` and `capacitive`
+      - `captures`: comma-separated capture classes; supported values are `lld`,
+        `aspirate` and `dispense`
+
+      If `sensors` is omitted, the stream defaults to `pressure`.
+
+      If `captures` is omitted, the stream defaults to `lld`: the captures of
+      liquid-level detection, whose `operation` is `lld_pressure` or
+      `lld_capacitive`. `aspirate` and `dispense` add a pressure capture of
+      every plunger stroke of that direction, on each selected channel, for
+      diagnostics; its `operation` is `aspirate` or `dispense`. A stroke capture
+      runs from the moment the stroke is commanded until shortly after it ends.
+      Its samples are read one at a time while the stroke runs, so they are not
+      evenly spaced: each batch carries `sampleTimesMs`, and `sampleIntervalMs`
+      is only the target spacing. How close the samples come to it depends on
+      how many channels are being read at once.
+
+      Strokes that are part of a liquid-level detection, such as the air a
+      pressure search primes, are never captured. While any detection or
+      liquid-presence or pressure-profile measurement runs, on any channel, no
+      stroke capture reads: one under way ends with `outcome` `cut_short` and
+      the samples it had, and a stroke started meanwhile has no capture.
+    subscribe:
+      operationId: receiveSensorCaptureTelemetry
+      summary: Receive pressure and capacitive capture telemetry
+      message:
+        oneOf:
+          - $ref: '#/components/messages/PressureCaptureStarted'
+          - $ref: '#/components/messages/PressureBatch'
+          - $ref: '#/components/messages/PressureCaptureComplete'
+          - $ref: '#/components/messages/PressureCaptureFailed'
+          - $ref: '#/components/messages/CapacitiveCaptureStarted'
+          - $ref: '#/components/messages/CapacitiveBatch'
+          - $ref: '#/components/messages/CapacitiveCaptureComplete'
+          - $ref: '#/components/messages/CapacitiveCaptureFailed'
+components:
+  schemas:
+    EventEnvelope:
+      type: object
+      properties:
+        event:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        source:
+          type: string
+        payload:
+          type: object
+      required: [event, source, payload]
+    PipettePayloadBase:
+      type: object
+      properties:
+        channelId:
+          type: integer
+          nullable: true
+    PipetteVolumePayload:
+      allOf:
+        - $ref: '#/components/schemas/PipettePayloadBase'
+        - type: object
+          properties:
+            volume:
+              type: number
+            rateUlS:
+              type: integer
+            tipPresent:
+              type: boolean
+          required: [volume, rateUlS, tipPresent]
+    PipetteStrokeFailedPayload:
+      description: |
+        A plunger stroke that started and did not complete. Every
+        `pipette_aspirate_start` is followed by exactly one
+        `pipette_aspirate_complete` or `pipette_aspirate_failed` for the same
+        `channelId`, and every `pipette_dispense_start` by exactly one
+        `pipette_dispense_complete` or `pipette_dispense_failed`. A channel runs
+        one stroke at a time, so the next end event for that channel is the
+        one that pairs with its start. `volume` and `rateUlS` repeat what the
+        start event carried; `tipPresent` is the channel's tip state when the
+        stroke ended, which differs from the start's if the tip came off.
+
+        `errorCode` says whether the stroke failed as a command, and is the
+        only field to read for that. `PIPETTE.COMMAND_FAILED` means the module
+        refused the stroke or stopped answering. `null` means it ended any
+        other way: it was cancelled (`fault: cancelled`), the module was still
+        working on it at its deadline (`fault: busy`, or `no_reply` if nothing
+        answered before a deadline too short to call the channel silent), or
+        something else stopped it (`fault: unknown`). A `fault` value alone
+        does not say which: a module that refuses a stroke because it is busy
+        sends `busy` with `PIPETTE.COMMAND_FAILED`.
+
+        `fault`, `phase` and `uncertain` say what ended the stroke on that
+        channel, in the vocabulary of `PIPETTE.COMMAND_FAILED`'s channel
+        entries. When `errorCode` is set, they are that channel's entry in the
+        error the stroke raised. They describe the stroke, not the operation:
+        the request or run that contained it can report a different error, or
+        none, such as when another channel's failure is reported instead or
+        the operation stopped the stroke itself. `phase` is `on_command` when
+        the stroke was refused before the plunger moved, and `during_move`
+        when it had started, or may have, so how far it got is not known.
+
+        `fault` is `cancelled` when the stroke was cancelled rather than
+        refused, such as when the operation it was part of ran out of travel
+        or time. Cancelling does not stop a plunger that has started,
+        so a cancelled stroke in `during_move` lists `liquid_volume` as
+        uncertain. `cancelled` appears only here, never in an error's `fault`.
+      allOf:
+        - $ref: '#/components/schemas/PipetteVolumePayload'
+        - type: object
+          properties:
+            errorCode:
+              type: string
+              nullable: true
+              enum: [PIPETTE.COMMAND_FAILED]
+              description: >-
+                `PIPETTE.COMMAND_FAILED` when the module refused the stroke or
+                stopped answering; `null` for any other ending, such as a
+                cancellation or a stroke still running at its deadline.
+            fault:
+              type: string
+              enum:
+                - tip_not_detected
+                - tip_not_released
+                - liquid_level_not_detected
+                - out_of_range
+                - rejected
+                - busy
+                - not_initialised
+                - hardware_fault
+                - no_reply
+                - unknown
+                - cancelled
+            phase:
+              type: string
+              enum: [on_command, during_move]
+            uncertain:
+              type: array
+              description: What the channel can no longer vouch for. Empty when nothing moved.
+              items:
+                type: string
+                enum: [liquid_volume, tip_location]
+          required: [errorCode, fault, phase, uncertain]
+    PipetteInitialisedPayload:
+      allOf:
+        - $ref: '#/components/schemas/PipettePayloadBase'
+    TipPresentChangedPayload:
+      allOf:
+        - $ref: '#/components/schemas/PipettePayloadBase'
+        - type: object
+          properties:
+            tipPresent:
+              type: boolean
+            origin:
+              type: string
+          required: [tipPresent, origin]
+    RunStatus:
+      type: string
+      description: >-
+        The states a run can be in. Terminal states are `completed`, `failed`
+        and `aborted`; nothing moves a run out of one of those. `paused`,
+        `waiting_for_intervention` and the terminal states mean the instrument
+        is at rest: nothing is moving, and nothing new will be commanded until
+        someone acts. Each is written only once the run has stopped. `pausing`
+        and `aborting` mean a pause or abort was accepted and the step under
+        way is still finishing, so the instrument may still move.
+      enum:
+        - running
+        - pausing
+        - paused
+        - waiting_for_intervention
+        - aborting
+        - completed
+        - failed
+        - aborted
+    InterventionAction:
+      type: string
+      description: >-
+        A value handed back to the protocol script that requested the
+        intervention. The protocol defines what each one means; the instrument
+        acts on none of them. In particular `abort` does not abort the run:
+        `POST /runs/{run_id}/abort` does.
+      enum:
+        - retry
+        - skip
+        - abort
+        - ok
+        - continue
+    InterventionStatus:
+      type: string
+      enum:
+        - pending
+        - resolved
+    InterventionRequestPayload:
+      type: object
+      properties:
+        interventionId:
+          type: string
+        runId:
+          type: string
+        scriptId:
+          type: string
+          nullable: true
+        kind:
+          type: string
+        message:
+          type: string
+        allowedActions:
+          type: array
+          items:
+            $ref: '#/components/schemas/InterventionAction'
+        context:
+          type: object
+          additionalProperties: true
+        status:
+          $ref: '#/components/schemas/InterventionStatus'
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - interventionId
+        - runId
+        - kind
+        - message
+        - allowedActions
+        - context
+        - status
+        - createdAt
+    InterventionDecisionPayload:
+      type: object
+      properties:
+        interventionId:
+          type: string
+        runId:
+          type: string
+        scriptId:
+          type: string
+          nullable: true
+        action:
+          $ref: '#/components/schemas/InterventionAction'
+        actor:
+          type: string
+          nullable: true
+        notes:
+          type: string
+          nullable: true
+        resolvedAt:
+          type: string
+          format: date-time
+      required:
+        - interventionId
+        - runId
+        - action
+        - resolvedAt
+    ErrorDetail:
+      type: object
+      description: >-
+        A failure as reported by the instrument. `errorCode` identifies it
+        exactly and `inherits` lists its ancestors, so a client can handle a
+        whole family the same way without matching every leaf. Additional
+        properties carry whatever the specific failure knows — per-channel
+        outcomes, the offending request field, the axis involved.
+      additionalProperties: true
+      properties:
+        errorCode:
+          type: string
+          description: Stable identifier, namespaced by domain.
+          examples:
+            - TIP.MISSING_AT_SOURCE
+            - VALIDATION.UNKNOWN_AXIS
+        domain:
+          type: string
+          examples:
+            - tip
+            - validation
+        message:
+          type: string
+          description: Operator-facing description of what happened.
+        inherits:
+          type: array
+          description: Ancestor codes, most specific first.
+          items:
+            type: string
+          examples:
+            - [TIP.PICKUP_FAILED, CHANNEL.FAILURE]
+      required:
+        - errorCode
+        - domain
+        - message
+    RunPayload:
+      type: object
+      properties:
+        runId:
+          type: string
+        protocolId:
+          type: string
+        protocolVersion:
+          type: string
+        status:
+          $ref: '#/components/schemas/RunStatus'
+        createdAt:
+          type: string
+          format: date-time
+        startedAt:
+          type: string
+          format: date-time
+          nullable: true
+        finishedAt:
+          type: string
+          format: date-time
+          nullable: true
+        parameters:
+          type: object
+          additionalProperties: true
+        tags:
+          type: array
+          items:
+            type: string
+        dryRun:
+          type: boolean
+          description: >-
+            Whether this run is a dry run: executed without moving the
+            instrument or handling liquid. Motor and tip events are still
+            emitted for the moves the run would have made; correlate them with
+            this flag on the active run.
+        error:
+          $ref: '#/components/schemas/ErrorDetail'
+          nullable: true
+        currentIntervention:
+          $ref: '#/components/schemas/InterventionRequestPayload'
+          nullable: true
+        executedUnder:
+          $ref: '#/components/schemas/VersionRecordPayload'
+          nullable: true
+          description: >-
+            What the instrument was running when this run started. Recorded
+            once, when the run is created, so every event for a run carries the
+            same value. See `VersionRecord` in the REST contract.
+        terminal:
+          type: boolean
+          description: >-
+            Whether the run has come to rest and will not change again. Derived
+            from `status`, so a subscriber can stop watching a run without
+            hardcoding which statuses are terminal — and without breaking
+            silently if that set ever changes.
+      required:
+        - runId
+        - protocolId
+        - protocolVersion
+        - status
+        - createdAt
+        - parameters
+        - tags
+        - dryRun
+        - terminal
+    NetworkAddress:
+      type: object
+      properties:
+        address:
+          type: string
+          examples:
+            - 192.0.2.10
+        prefixLength:
+          type: integer
+          minimum: 0
+          maximum: 128
+        family:
+          type: string
+          enum: [ipv4, ipv6]
+        origin:
+          type: string
+          enum: [dhcp, static, link-local, autoconf]
+      required: [address, prefixLength, family, origin]
+    NetworkInterfaceStatus:
+      type: object
+      properties:
+        mac:
+          type: string
+          nullable: true
+          examples:
+            - '00:00:5e:00:53:01'
+        linkUp:
+          type: boolean
+          nullable: true
+        addresses:
+          type: array
+          nullable: true
+          items:
+            $ref: '#/components/schemas/NetworkAddress'
+        gateway:
+          type: string
+          nullable: true
+      required: [mac, linkUp, addresses, gateway]
+    WifiInterfaceStatus:
+      allOf:
+        - $ref: '#/components/schemas/NetworkInterfaceStatus'
+        - type: object
+          properties:
+            ssid:
+              type: string
+              nullable: true
+            signalDbm:
+              type: integer
+              nullable: true
+          required: [ssid, signalDbm]
+    NetworkChangedPayload:
+      type: object
+      description: >-
+        The whole network state after the change, the same body `GET
+        /system/network` returns as `data`, with its field names. Every field
+        means what it means there, including null for what cannot be read.
+      properties:
+        hostname:
+          type: string
+          nullable: true
+        dns:
+          type: array
+          nullable: true
+          items:
+            type: string
+        ethernet:
+          $ref: '#/components/schemas/NetworkInterfaceStatus'
+        wifi:
+          $ref: '#/components/schemas/WifiInterfaceStatus'
+      required: [hostname, dns, ethernet, wifi]
+    StartupCompletedPayload:
+      type: object
+      description: >-
+        What failed at startup, once hardware bring-up is over: the `ok`,
+        `failed` and `channels_failed` of `StartupState` on
+        `GET /system/status`, which now says `complete` true. Every field
+        means what it means there.
+      properties:
+        ok:
+          type: boolean
+          description: True when nothing failed at startup.
+        failed:
+          type: array
+          description: Each subsystem that failed, once, in the order it failed.
+          items:
+            type: string
+            enum:
+              - motors
+              - pipette
+              - calibration
+              - deck
+              - liquid_classes
+              - serial
+              - database
+              - lifecycle
+              - identity
+              - system
+        channelsFailed:
+          type: array
+          description: Pipette channels that could not be started, 1-based, ascending.
+          items:
+            type: integer
+      required: [ok, failed, channelsFailed]
+    StoAxisState:
+      type: object
+      description: >-
+        One axis's drive, as read for the STO line. Each field means what it
+        means in `sto.axes` on `GET /system/status`.
+      properties:
+        powered:
+          type: boolean
+          nullable: true
+          description: >-
+            Whether the drive's power stage is on. Null when the drive was not
+            read: it does not answer, or the line is `unknown`.
+        faulted:
+          type: boolean
+          nullable: true
+          description: Whether the drive is in fault. Null when the drive was not read.
+        needsRecovery:
+          type: boolean
+          description: >-
+            True from the moment the STO line trips until the drive is read
+            powered and out of fault with the line clear, which a recovery
+            does: the instrument's own, which it may make shortly after the
+            line clears, or `POST /motors/recover`. A drive switched off through
+            `POST /motors/power` with no trip since is not reported here. A
+            drive the instrument has stopped talking to stays true but is not
+            waited for: it needs a home, and a home, not a recovery, brings
+            it back.
+      required: [powered, faulted, needsRecovery]
+    StoChangedPayload:
+      type: object
+      description: >-
+        The STO line and every axis's drive, after the change. The same state
+        as `sto` on `GET /system/status`, which a client reads on connecting.
+      properties:
+        line:
+          type: string
+          enum: [active, clear, unknown]
+          description: >-
+            `active` while the STO line is tripped, `clear` when it is not, and
+            `unknown` when it cannot be read. Never `clear` unless it was read
+            clear.
+        axes:
+          type: object
+          description: Every axis's drive, by axis ID.
+          additionalProperties:
+            $ref: '#/components/schemas/StoAxisState'
+      required: [line, axes]
+    UpdateStateChangedPayload:
+      type: object
+      description: >-
+        What an offline update has just done, with what it is from and to.
+        The first five states are also `state` on
+        `GET /updates/offline/status` while they last, though a polling
+        client may never see `failed` there. Every outcome (`failed` and the
+        four after the reboot) is kept as `last_outcome` on that endpoint,
+        which a client reads on connecting and which is the authority on how
+        the most recently started update ended.
+      properties:
+        state:
+          type: string
+          enum:
+            - uploaded
+            - installing
+            - installed
+            - failed
+            - reboot_scheduled
+            - committed
+            - not_committed
+            - commit_failed
+            - rolled_back
+          description: >-
+            `uploaded`: an artifact was received and kept. `installing`: its
+            install started, and holds the instrument until it ends.
+            `installed`: the install completed, and the new version waits for
+            a reboot. `failed`: the install did not complete; the instrument
+            keeps its version. `reboot_scheduled`: a reboot was asked for,
+            with `updateId` the update it finishes, or null when none is
+            waiting. After that reboot, sent as the instrument starts:
+            `committed`, the new version started and was committed;
+            `not_committed`, it started in its startup error state and was not
+            committed, so the next reboot returns to the previous version;
+            `commit_failed`, it started and committing it failed, with the
+            same result; `rolled_back`, the instrument is running the previous
+            version again, because the new one did not start or was not
+            committed.
+        updateId:
+          type: string
+          nullable: true
+          description: >-
+            The `update_id` an upload returned. Null for a reboot with no
+            update waiting for it, and for an outcome after the reboot when
+            the instrument has no record of the update, as for the first
+            update installed onto this software from a version that kept
+            none.
+        fromVersion:
+          type: string
+          nullable: true
+          description: >-
+            The version the instrument was running when the update was
+            uploaded or its install started. Null when it is not known: it
+            could not be read, the instrument has no record of the update, or
+            this is a reboot with no update waiting.
+        toVersion:
+          type: string
+          nullable: true
+          description: >-
+            The version being installed, as the artifact names it, or, from
+            `committed`, `not_committed` and `commit_failed`, as the new
+            version reports itself once running. Null when neither could be
+            read, and for a reboot with no update waiting.
+        error:
+          $ref: '#/components/schemas/ErrorDetail'
+          nullable: true
+          description: >-
+            Why, for `failed` (`UPDATE.INSTALL_FAILED`), `not_committed`
+            (`UPDATE.NOT_COMMITTED`, with `failed` naming the subsystems that
+            failed at startup) and `commit_failed` (`UPDATE.COMMIT_FAILED`).
+            For `rolled_back`, the `not_committed` or `commit_failed` error
+            that came before it, when the instrument saw one. Its `message` is
+            worded by the instrument, never the install's own output. Null
+            otherwise.
+      required: [state, updateId, fromVersion, toVersion, error]
+    RunDeletedPayload:
+      type: object
+      description: >-
+        Names a run that no longer exists. Carries no other field of the run,
+        which is gone by the time this is sent.
+      properties:
+        runId:
+          type: string
+          examples:
+            - run_123
+        protocolId:
+          type: string
+          examples:
+            - pr_0001
+      required: [runId, protocolId]
+    VersionRecordPayload:
+      type: object
+      description: >-
+        What the instrument was running at a point in time. The same shape as
+        `VersionRecord` in the REST contract, which describes each field.
+      properties:
+        appVersion:
+          type: string
+        apiVersion:
+          type: string
+        scriptApiVersion:
+          type: string
+        systemVersion:
+          type: string
+        motorFirmware:
+          type: string
+          nullable: true
+          description: Declared by the system image, not read back from the motor controller.
+        pipetteFirmware:
+          type: object
+          description: >-
+            Firmware reported by each channel in service, keyed by 1-based
+            channel number. A channel not in service does not appear.
+          additionalProperties:
+            type: string
+            nullable: true
+        liquidClassesFingerprint:
+          type: string
+        calibrationFingerprint:
+          type: string
+      required:
+        - appVersion
+        - apiVersion
+        - scriptApiVersion
+        - systemVersion
+        - motorFirmware
+        - pipetteFirmware
+        - liquidClassesFingerprint
+        - calibrationFingerprint
+    ProtocolDefinitionPayload:
+      type: object
+      properties:
+        protocolId:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        author:
+          type: string
+          nullable: true
+        tags:
+          type: array
+          items:
+            type: string
+        latestVersion:
+          type: string
+          nullable: true
+        publishedVersion:
+          type: string
+          nullable: true
+      required: [protocolId, createdAt, updatedAt, name, tags]
+    ProtocolUpdatedPayload:
+      type: object
+      properties:
+        protocolId:
+          type: string
+        version:
+          type: string
+      required: [protocolId, version]
+    LiquidClassPayload:
+      type: object
+      description: >-
+        A user liquid class, exactly as `GET /liquid-classes/{liquid_class_id}`
+        returns it: `LiquidClass` in the REST contract describes every field.
+        Snake case, like the REST resource, so a client can store the payload
+        as it would the response.
+      properties:
+        id:
+          type: string
+          examples:
+            - example_glycerol_200
+        built_in:
+          type: boolean
+          description: Always false. A built-in class never changes through the API.
+        liquid:
+          type: string
+        tip_capacity_ul:
+          type: number
+          description: The capacity, in uL, of the tip the class is for.
+        tip_types:
+          type: array
+          nullable: true
+          description: >-
+            The tip types the class was validated with, as tip type ids such
+            as `conductive-filtered-200ul`, or null if it names none.
+          items:
+            type: string
+        characterised_volume_range:
+          type: object
+          nullable: true
+          description: >-
+            The volumes, in uL, the class was characterised over, or null.
+            Informational.
+          additionalProperties: false
+          properties:
+            min_ul:
+              type: number
+            max_ul:
+              type: number
+          required: [min_ul, max_ul]
+        volume_correction:
+          type: object
+          nullable: true
+          description: >-
+            The class's volume correction, as the REST resource reports it, or
+            null if it has none: how much a scripted `transfer()` or
+            `distribute()` adds to a volume for this liquid, on top of the
+            instrument's own calibration. The table runs from 0 to
+            `tip_capacity_ul`, and a volume between two points takes a
+            correction in a straight line between theirs.
+          additionalProperties: false
+          properties:
+            points:
+              type: array
+              minItems: 2
+              items:
+                type: object
+                additionalProperties: false
+                properties:
+                  volume_ul:
+                    type: number
+                    minimum: 0
+                    description: The volume asked for, in uL.
+                  correction_ul:
+                    type: number
+                    description: What is added to that volume, in uL.
+                required: [volume_ul, correction_ul]
+          required: [points]
+        description:
+          type: string
+          nullable: true
+          description: The conditions the class was characterised under, or null.
+        recommended_lld_profile:
+          type: string
+          nullable: true
+        lld_profiles:
+          type: object
+          description: >-
+            The class's liquid-level detection profiles, by name, as the REST
+            resource reports them. A profile holds what belongs to the liquid
+            and the tip. How many times to try again is not a profile's, and
+            is never reported in one.
+          additionalProperties:
+            type: object
+            additionalProperties: false
+            properties:
+              mode:
+                type: string
+                enum: [pressure, capacitive]
+              z_speed_mm_s:
+                type: number
+                description: Downward Z speed while searching for the surface, in mm/s.
+              timeout_s:
+                type: number
+                description: How long detection may take, in seconds.
+              pressure_plld_velocity_ul_s:
+                type: integer
+                description: >-
+                  Pressure mode only, and present only when the profile sets
+                  it. Piston velocity in uL/s while detecting.
+            required: [mode, z_speed_mm_s, timeout_s]
+        parameters:
+          type: object
+          description: >-
+            The class's settings, as the REST resource reports them: rates,
+            blowouts, the travel air gap, the retract after aspirating, the
+            settle delays after an aspirate and a dispense
+            (`aspirate_delay_s`, `dispense_delay_s`), and whether the liquid
+            wants a touch-off or a tracked aspirate. Only the settings the
+            class sets are present.
+        catalogue_name:
+          type: string
+          nullable: true
+        catalogue_version:
+          type: string
+          nullable: true
+        fingerprint:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required: [id, built_in, liquid, tip_capacity_ul, tip_types, characterised_volume_range, volume_correction, description, recommended_lld_profile, lld_profiles, parameters, catalogue_name, catalogue_version, fingerprint, created_at, updated_at]
+    LiquidClassDeletedPayload:
+      type: object
+      description: >-
+        Names a user liquid class that no longer exists. Carries no other
+        field, since the class is gone.
+      properties:
+        id:
+          type: string
+          examples:
+            - example_glycerol_200
+      required: [id]
+    LedStateChangedPayload:
+      type: object
+      properties:
+        state:
+          type: string
+        prev:
+          type: string
+        ts:
+          type: number
+      required: [state, prev, ts]
+    DownLightChangedPayload:
+      type: object
+      description: >-
+        The down light setting now in effect, the same body as
+        `GET /system/down-light`.
+      properties:
+        mode:
+          type: string
+          enum: [fixed, status, pattern, 'off']
+        color:
+          type: string
+          pattern: '^#[0-9A-F]{6}$'
+          examples:
+            - '#FFFFFF'
+        brightness:
+          type: integer
+          minimum: 0
+          maximum: 100
+        colors:
+          type: array
+          minItems: 1
+          maxItems: 4
+          items:
+            type: string
+            pattern: '^#[0-9A-F]{6}$'
+        effect:
+          type: string
+          enum: [gradient, chase, breathe, cycle]
+      required: [mode, color, brightness, colors, effect]
+    UptimeTickPayload:
+      type: object
+      properties:
+        uptimeSeconds:
+          type: number
+      required: [uptimeSeconds]
+    MotorMoveAxisPayload:
+      type: object
+      properties:
+        from:
+          type: number
+        to:
+          type: number
+        speed:
+          type: number
+          nullable: true
+      required: [from, to, speed]
+    MotorMovePayloadBase:
+      type: object
+      properties:
+        moveId:
+          type: string
+        mode:
+          type: string
+          enum: [absolute, relative]
+        axes:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/MotorMoveAxisPayload'
+        startedAt:
+          type: string
+          format: date-time
+      required: [moveId, mode, axes, startedAt]
+    MotorMoveCompletedPayload:
+      allOf:
+        - $ref: '#/components/schemas/MotorMovePayloadBase'
+        - type: object
+          properties:
+            completedAt:
+              type: string
+              format: date-time
+          required: [completedAt]
+    MotorMoveFailedPayload:
+      allOf:
+        - $ref: '#/components/schemas/MotorMovePayloadBase'
+        - type: object
+          properties:
+            failedAt:
+              type: string
+              format: date-time
+            message:
+              type: string
+              description: >-
+                The coded error that stopped the move, in its own words, or
+                `Internal error`. Never the wording of a fault inside the
+                instrument, which stays in its log.
+          required: [failedAt, message]
+    MotorMoveCancelledPayload:
+      allOf:
+        - $ref: '#/components/schemas/MotorMovePayloadBase'
+        - type: object
+          properties:
+            cancelledAt:
+              type: string
+              format: date-time
+            message:
+              type: string
+              description: What stopped the move, in the instrument's own words.
+          required: [cancelledAt, message]
+    ComponentVolumePayloadBase:
+      type: object
+      properties:
+        zone:
+          type: string
+        componentId:
+          type: string
+        channelId:
+          type: integer
+        volumeUl:
+          type: number
+        rateUlS:
+          type: number
+        operation:
+          type: string
+          enum: [aspirate_from, dispense_to]
+        medium:
+          type: string
+          description: |
+            Whether this volume is liquid or air. Sum `volumeUl` over events with
+            `medium: liquid` to account for liquid moved; air volumes never change the
+            component's liquid contents.
+          enum: [liquid, air]
+        purpose:
+          type: string
+          description: |
+            Why the volume was moved.
+
+            Liquid: `sample` is the requested transfer volume; `conditioning` is a
+            multidispense pre-dispense returned to the source well before target
+            dispensing; `residual` is the multidispense remainder returned to the source
+            well at the end of a chunk.
+
+            Air: `travel_air_gap` is the transport air gap taken at a well top and vented
+            before the next liquid dispense; `blowout` is the blowout volume preloaded
+            before aspiration or purged after dispensing; `lld_prime` is the plunger prime
+            taken for pressure liquid-level detection and unwound once detection ends, whether
+            or not it found the surface (each prime aspiration is paired with a matching
+            dispensed event; a channel whose unwind is refused gets none, and its error
+            reports `uncertain: [liquid_volume]`).
+          enum: [sample, conditioning, residual, travel_air_gap, blowout, lld_prime]
+      required: [zone, componentId, channelId, volumeUl, rateUlS, operation, medium, purpose]
+    TipPickupPayload:
+      type: object
+      properties:
+        zone:
+          type: string
+        componentId:
+          type: string
+        channelId:
+          type: integer
+        tipCapacityUl:
+          type: number
+          nullable: true
+          description: |
+            Nominal capacity of the tip taken from this position: its definition's
+            `data.maxCapacity`. A pickup refuses a tip whose definition does not
+            give one, so this is always a number; the field stays nullable so
+            that clients written against earlier versions keep working.
+      required: [zone, componentId, channelId, tipCapacityUl]
+    TipEjectPayload:
+      type: object
+      properties:
+        channelId:
+          type: integer
+        mode:
+          type: string
+          description: |
+            `return_to_source` places the tip at a rack position, reported in `zone` and
+            `componentId`. `in_place` drops it wherever the channel already is, which is
+            not a rack position, so the location fields are null.
+          enum: [in_place, return_to_source]
+        zone:
+          type: string
+          nullable: true
+        componentId:
+          type: string
+          nullable: true
+        returnTargetMode:
+          type: string
+          nullable: true
+          description: |
+            How the return position was chosen. `tracked_source` is the position this
+            channel's tip was picked up from. `fill_consumed_ordered` fills consumed
+            positions in the source rack in column-major order, so a tip may be placed in
+            a position a *different* channel took its tip from. `fill_unconsumed_ordered`
+            fills unconsumed positions across every loaded tip rack in deck order, and is
+            the mode that still works when pickup tracking was lost across a restart.
+
+            Only `tracked_source` guarantees the tip goes back where it came from; under
+            the other two the position cannot be derived client-side from pickup history.
+
+            Null for an `in_place` eject.
+          enum: [tracked_source, fill_consumed_ordered, fill_unconsumed_ordered]
+        consumed:
+          type: boolean
+          nullable: true
+          description: |
+            The state the reported position comes to rest in, matching the `consumed` flag
+            that position carries in deck state.
+
+            `false` means the position is available again: a tip rests there and the
+            instrument will pick it up on a later request. `true` means the instrument
+            will not pick from that position again — but it does **not** mean the position
+            is empty. A tip returned without `allow_reuse` is left resting in the
+            position and the position ends up consumed — it stays that way under
+            `tracked_source` and `fill_consumed_ordered`, which target positions already
+            consumed, and becomes so under `fill_unconsumed_ordered`, which fills a fresh
+            one. Either way the position physically holds a tip that will never be picked
+            up.
+
+            A client tracking rack occupancy therefore cannot read `consumed` as
+            "empty"; combine it with the `tip_eject` events themselves, which report every
+            position a tip was placed into.
+
+            Null for an `in_place` eject, which has no position.
+      required: [channelId, mode, zone, componentId, returnTargetMode, consumed]
+    SensorCaptureStartedBase:
+      type: object
+      properties:
+        type:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        captureId:
+          type: string
+        channelId:
+          type: integer
+        sensorType:
+          type: string
+        operation:
+          type: string
+        sampleIntervalMs:
+          type: integer
+        postBufferMs:
+          type: integer
+        initialBufferedSampleCount:
+          type: integer
+        units:
+          type: string
+        purpose:
+          type: string
+          nullable: true
+          description: >-
+            Stroke captures only. What the stroke was for, as in
+            `component_volume_aspirated` and `component_volume_dispensed`
+            (`sample`, `blowout`, `travel_air_gap` and so on); null for a stroke
+            made on its own rather than as part of a compound operation. A
+            dispense stroke that pushes out the liquid and then its blowout
+            air carries the liquid's purpose, and `blowoutUl` gives the air.
+        zone:
+          type: string
+          description: Stroke captures only, where known. The zone the stroke was made at.
+        componentId:
+          type: string
+          description: Stroke captures only, where known. The component the stroke was made at.
+        volumeUl:
+          type: number
+          description: >-
+            Stroke captures only. The volume requested, in uL, as in the volume
+            events: before the channel's volume calibration, so the plunger may
+            move slightly more or less.
+        rateUlS:
+          type: number
+          description: Stroke captures only. The plunger rate the stroke was asked for, in uL/s.
+        reaspirateUl:
+          type: number
+          description: >-
+            Dispense captures only. The volume drawn back in after the
+            dispense, which the capture covers too; 0 when there was none.
+        blowoutUl:
+          type: number
+          description: >-
+            Dispense captures only. The air, in uL, pushed out after the
+            liquid in the same stroke, which the capture covers too; 0 when
+            there was none, or when the blowout was a stroke of its own.
+            `volumeUl` stays the liquid volume.
+        verificationEnabled:
+          type: boolean
+          description: True when capacitive LLD post-detection verification was configured for this capture.
+        verificationPassed:
+          type: boolean
+          description: Final stationary verification result for capacitive LLD candidates.
+        verificationSampleCount:
+          type: integer
+          description: Number of stationary capacitive samples requested after candidate detection.
+        verificationNearBaselineDelta:
+          type: number
+          description: Delta below which a verification sample is treated as returned near baseline.
+        verificationValues:
+          type: array
+          description: Raw stationary capacitive readings collected after the candidate detection.
+          items:
+            type: integer
+        verificationDeltas:
+          type: array
+          description: Stationary verification deltas calculated from the original baseline.
+          items:
+            type: number
+        verificationConsecutiveNearBaselineRequired:
+          type: integer
+          description: Consecutive near-baseline stationary readings required to reject a candidate.
+        verificationConsecutiveNearBaselineObserved:
+          type: integer
+          description: Largest consecutive near-baseline run observed during verification.
+        verificationFailureReason:
+          type: string
+          description: Reason a capacitive LLD candidate failed stationary verification.
+        verificationRecheckEnabled:
+          type: boolean
+          description: True when the optional physical capacitive LLD recheck ran for this verified candidate.
+        candidateStoppedMotorZMm:
+          type: number
+          description: Actual stopped motor Z position saved after the initial shared search movement was cleaned up.
+        candidateStoppedTipZMm:
+          type: number
+          description: Tip Z position corresponding to the saved stopped motor position.
+        verificationRecheckRetractRequestedMm:
+          type: number
+          description: Full upward retract distance requested for the physical recheck.
+        verificationRecheckRetractActualMm:
+          type: number
+          description: Retract distance measured from the saved stopped position to the lifted motor position.
+        verificationRecheckSettleSamples:
+          type: integer
+          description: Number of capacitive readings discarded for settling at each recheck position.
+        verificationRecheckSampleCount:
+          type: integer
+          description: Number of retained capacitive readings requested at each recheck position.
+        verificationRecheckLiftedValues:
+          type: array
+          description: Retained capacitive readings collected at the lifted position.
+          items:
+            type: integer
+        verificationRecheckLiftedMedian:
+          type: number
+          description: Median of the retained lifted capacitive readings.
+        verificationRecheckLiftedDelta:
+          type: number
+          description: Lifted median delta from the original pre-search baseline.
+        verificationRecheckReturnedValues:
+          type: array
+          description: Retained capacitive readings collected after return to the saved stopped position.
+          items:
+            type: integer
+        verificationRecheckReturnedMedian:
+          type: number
+          description: Median of the retained returned capacitive readings.
+        verificationRecheckReturnedDelta:
+          type: number
+          description: Returned median delta from the original pre-search baseline.
+        verificationRecheckRequiredShift:
+          type: integer
+          description: Minimum lifted-to-returned median shift required to reproduce the detection.
+        verificationRecheckObservedShift:
+          type: number
+          description: Lifted median minus returned median for the physical recheck.
+        verificationRecheckPassed:
+          type: boolean
+          description: Final per-channel physical capacitive LLD recheck result.
+        candidateTriggerValue:
+          type: integer
+          description: Raw capacitive value at the candidate trigger sample before verification.
+        candidateTriggerDelta:
+          type: number
+          description: Capacitive delta at the candidate trigger sample before verification.
+        candidateTriggerMotorZMm:
+          type: number
+          description: Motor Z position at the candidate trigger sample before verification.
+        candidateTriggerTipZMm:
+          type: number
+          description: Tip Z position at the candidate trigger sample before verification.
+        candidateTriggerSampleIndex:
+          type: integer
+          description: Sample index of the candidate trigger before verification.
+        candidateTriggerTMs:
+          type: integer
+          description: Milliseconds from motion start to the candidate trigger before verification.
+      required:
+        - type
+        - timestamp
+        - captureId
+        - channelId
+        - sensorType
+        - operation
+        - sampleIntervalMs
+        - postBufferMs
+        - initialBufferedSampleCount
+        - units
+    SensorCaptureBatchBase:
+      type: object
+      properties:
+        type:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        captureId:
+          type: string
+        channelId:
+          type: integer
+        sensorType:
+          type: string
+        operation:
+          type: string
+        startIndex:
+          type: integer
+        sampleCount:
+          type: integer
+        sampleIntervalMs:
+          type: integer
+        totalSamples:
+          type: integer
+        units:
+          type: string
+        samples:
+          type: array
+          items:
+            type: integer
+        sampleTimesMs:
+          type: array
+          description: >-
+            Stroke captures only. When each sample in `samples` was read, in
+            milliseconds since the capture began, one per sample in the same
+            order.
+          items:
+            type: number
+      required:
+        - type
+        - timestamp
+        - captureId
+        - channelId
+        - sensorType
+        - operation
+        - startIndex
+        - sampleCount
+        - sampleIntervalMs
+        - totalSamples
+        - units
+        - samples
+    SensorCaptureTerminalBase:
+      type: object
+      additionalProperties: true
+      properties:
+        type:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        captureId:
+          type: string
+        channelId:
+          type: integer
+        sensorType:
+          type: string
+        operation:
+          type: string
+        finalSampleCount:
+          type: integer
+        outcome:
+          type: string
+          description: >-
+            How the capture ended. A liquid-level detection's capture carries
+            the detection's own outcome (`detected`, `max_travel_reached` and so
+            on). Any capture can end `superseded`, failed, when a newer capture
+            of the same class replaced it on its channel, or `error`, failed.
+            A stroke capture ends `completed`; `cut_short`, complete, when a
+            measurement stopped it, with the samples it had; or
+            `stroke_failed`, failed, when its stroke failed.
+        missedReads:
+          type: integer
+          description: >-
+            Stroke captures only. Reads the channel did not answer; each is a
+            gap in the samples rather than a value.
+        message:
+          type: string
+          nullable: true
+          description: >-
+            Why a failed capture failed: a coded error's own message, or
+            `Internal error`. Never the wording of a fault inside the
+            instrument, which stays in its log.
+        bufferWindowStartIndex:
+          type: integer
+        bufferResetDetected:
+          type: boolean
+        units:
+          type: string
+        threshold:
+          type: integer
+          description: >-
+            Software LLD captures only. Trigger threshold for this channel and mounted tip, in sensor
+            counts. For pressure captures see also `effectiveThreshold`, the value detection actually
+            compared against.
+        thresholdSource:
+          type: string
+          enum: [calibration, default]
+          description: >-
+            Software LLD captures only. Where `threshold` came from: `calibration` is this unit's
+            stored threshold for the channel, mode and mounted tip; `default` means the unit has
+            none for them, so the instrument default was used.
+        effectiveThreshold:
+          type: number
+          description: >-
+            Software pressure LLD captures only. The signal change that counted as liquid:
+            `threshold`, or a multiple of the measured baseline noise when that is higher, so that
+            a threshold set near the noise cannot trigger on the noise itself.
+      required:
+        - type
+        - timestamp
+        - captureId
+        - channelId
+        - sensorType
+        - operation
+        - finalSampleCount
+        - outcome
+        - units
+  messages:
+    PipetteInitialised:
+      name: pipette_initialised
+      summary: A pipette channel finished initialising.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: pipette_initialised
+              payload:
+                $ref: '#/components/schemas/PipetteInitialisedPayload'
+            required: [event, payload]
+    TipPresentChange:
+      name: tip_present_change
+      summary: "A channel's tip sensor changed: a tip went on or came off."
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: tip_present_change
+              payload:
+                $ref: '#/components/schemas/TipPresentChangedPayload'
+            required: [event, payload]
+    PipetteAspirateStart:
+      name: pipette_aspirate_start
+      summary: An aspirate stroke began on a channel; exactly one pipette_aspirate_complete or pipette_aspirate_failed follows for it.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: pipette_aspirate_start
+              payload:
+                $ref: '#/components/schemas/PipetteVolumePayload'
+            required: [event, payload]
+    PipetteAspirateComplete:
+      name: pipette_aspirate_complete
+      summary: An aspirate stroke ran without a fault; ends its pipette_aspirate_start.
+      description: |
+        Ends a `pipette_aspirate_start`. For a stroke the instrument watches
+        and stops itself, as pressure liquid-level detection does, this is
+        sent once the module has accepted the stroke: `volume` is what was
+        asked for, not what moved, and a fault after it is reported by the
+        request or run that contained the stroke, with no failed event.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: pipette_aspirate_complete
+              payload:
+                $ref: '#/components/schemas/PipetteVolumePayload'
+            required: [event, payload]
+    PipetteAspirateFailed:
+      name: pipette_aspirate_failed
+      summary: An aspirate stroke that started did not complete; ends its pipette_aspirate_start.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: pipette_aspirate_failed
+              payload:
+                $ref: '#/components/schemas/PipetteStrokeFailedPayload'
+            required: [event, payload]
+    PipetteDispenseStart:
+      name: pipette_dispense_start
+      summary: A dispense stroke began on a channel; exactly one pipette_dispense_complete or pipette_dispense_failed follows for it.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: pipette_dispense_start
+              payload:
+                $ref: '#/components/schemas/PipetteVolumePayload'
+            required: [event, payload]
+    PipetteDispenseComplete:
+      name: pipette_dispense_complete
+      summary: A dispense stroke ran without a fault; ends its pipette_dispense_start.
+      description: |
+        Ends a `pipette_dispense_start`. For a stroke the instrument watches
+        and stops itself, as pressure liquid-level detection does, this is
+        sent once the module has accepted the stroke: `volume` is what was
+        asked for, not what moved, and a fault after it is reported by the
+        request or run that contained the stroke, with no failed event.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: pipette_dispense_complete
+              payload:
+                $ref: '#/components/schemas/PipetteVolumePayload'
+            required: [event, payload]
+    PipetteDispenseFailed:
+      name: pipette_dispense_failed
+      summary: A dispense stroke that started did not complete; ends its pipette_dispense_start.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: pipette_dispense_failed
+              payload:
+                $ref: '#/components/schemas/PipetteStrokeFailedPayload'
+            required: [event, payload]
+    RunCreated:
+      name: run_created
+      summary: A run was created.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: run_created
+              payload:
+                $ref: '#/components/schemas/RunPayload'
+            required: [event, payload]
+    RunUpdated:
+      name: run_updated
+      summary: A run's record changed.
+      description: >-
+        Sent on every change to a run's record, its status included. A pause
+        sends two: `pausing` when it is accepted, and `paused` once the
+        instrument is held, which can be seconds later while a move finishes.
+        An abort sends `aborting`, then `aborted`, with `finishedAt`, once the
+        run has stopped; that is when the instrument is free for the next run.
+        A resume of a pause that had not landed sends `running` with no
+        `paused` before it. Wait for the second event, not the first. A pause
+        or a resume asked for with the button on the instrument sends the
+        same events as one asked for over REST.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: run_updated
+              payload:
+                $ref: '#/components/schemas/RunPayload'
+            required: [event, payload]
+    RunDeleted:
+      name: run_deleted
+      summary: A run and everything stored for it was deleted.
+      description: >-
+        Sent after the deletion has been committed, and never for a refused
+        delete. `DELETE /runs/{run_id}` sends one; `DELETE
+        /protocols/{protocol_id}` sends one for each run of the protocol it
+        removed. A client that keeps a list of runs from `run_created` and
+        `run_updated` removes the run on this event. Every later read of the
+        run answers 404. Deleting a run and deleting its protocol at the same
+        moment can announce the same run twice, so treat a `run_deleted` for a
+        run already removed as nothing to do.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: run_deleted
+              payload:
+                $ref: '#/components/schemas/RunDeletedPayload'
+            required: [event, payload]
+      examples:
+        - name: runDeleted
+          summary: A finished run deleted with DELETE /runs/run_123
+          payload:
+            event: run_deleted
+            timestamp: '2026-10-01T09:30:00Z'
+            source: iprep2
+            payload:
+              runId: run_123
+              protocolId: pr_0001
+    NetworkChanged:
+      name: network_changed
+      summary: The instrument's network state changed.
+      description: >-
+        Sent when a link goes up or down, an address is gained or lost, the
+        gateway changes, or Wi-Fi joins or leaves a network. Carries the whole
+        state after the change, so a client replaces what it holds rather than
+        patching it. Changes arriving together, such as the address, route
+        and gateway of a DHCP lease, are sent as one event about a second after
+        the last of them, or at most five seconds after the first. Plugging in
+        a cable usually sends two: the link coming up, with only a link-local
+        address, then the lease a few seconds later. Not sent when only Wi-Fi signal strength
+        moved, nor when only `dns` or `hostname` changed: those are read with
+        everything else, so they are current as of the last event. Not sent at
+        startup: read `GET /system/network` on connecting, then apply events.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: network_changed
+              payload:
+                $ref: '#/components/schemas/NetworkChangedPayload'
+            required: [event, payload]
+      examples:
+        - name: ethernetLease
+          summary: An Ethernet cable plugged in and a DHCP lease taken
+          payload:
+            event: network_changed
+            timestamp: '2026-10-02T09:30:00Z'
+            source: iprep2
+            payload:
+              hostname: example-instrument
+              dns:
+                - 192.0.2.53
+              ethernet:
+                mac: '00:00:5e:00:53:01'
+                linkUp: true
+                addresses:
+                  - address: 192.0.2.10
+                    prefixLength: 24
+                    family: ipv4
+                    origin: dhcp
+                gateway: 192.0.2.1
+              wifi:
+                mac: '00:00:5e:00:53:02'
+                linkUp: false
+                addresses: []
+                gateway: null
+                ssid: null
+                signalDbm: null
+    StartupCompleted:
+      name: startup_completed
+      summary: The instrument has finished bringing its hardware up.
+      description: >-
+        The API answers before the hardware is brought up: initialising the
+        motors, the boot home and starting the pipette channels, which takes
+        about a minute. This is sent once when that is over, however it went,
+        as `startup.complete` turns true and `GET /health` stops saying
+        `starting`. Not sent when bring-up is skipped, as it is when the
+        configuration could not be loaded, since `startup.complete` is then
+        true from the start; nor when the instrument is stopped before it is
+        over. A client that connects later has missed it: read
+        `GET /system/readiness` on connecting.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: startup_completed
+              payload:
+                $ref: '#/components/schemas/StartupCompletedPayload'
+            required: [event, payload]
+      examples:
+        - name: motorsFailed
+          summary: Motor initialisation failed; the pipette channels started
+          payload:
+            event: startup_completed
+            timestamp: '2026-10-20T09:30:00Z'
+            source: iprep2
+            payload:
+              ok: false
+              failed:
+                - motors
+              channelsFailed: []
+    StoChanged:
+      name: sto_changed
+      summary: The STO line, or which drives need recovery after it, changed.
+      description: >-
+        Sent when the STO line trips, when it clears, when it becomes
+        unknown or readable again, and when a drive the line switched off is
+        recovered, or a drive is found to need recovery. The line removes
+        torque from every axis while it is active. The e-stop and the door
+        both trip it, and this reports the line only, not which of them
+        tripped it. The instrument is not free to move while the line is active or
+        any drive needs recovery: a move is refused with `MOTION.STO_ACTIVE`
+        or `MOTION.STO_RECOVERY_REQUIRED` until the drives are recovered, which
+        sends this event too. The instrument may recover them by itself
+        shortly after the line clears, and `POST /motors/recover` does when
+        it has not. The line is
+        read every 100 ms whether or not anything moves. The first reading
+        after start-up is sent too, as a change from `unknown`. `timestamp` is
+        when the change was seen. Not sent for anything else a drive does.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: sto_changed
+              payload:
+                $ref: '#/components/schemas/StoChangedPayload'
+            required: [event, payload]
+      examples:
+        - name: tripped
+          summary: The STO line tripped at rest; two drives went into fault
+          payload:
+            event: sto_changed
+            timestamp: '2026-11-04T09:30:00.120Z'
+            source: iprep2
+            payload:
+              line: active
+              axes:
+                x: {powered: false, faulted: false, needsRecovery: true}
+                y: {powered: false, faulted: false, needsRecovery: true}
+                z1: {powered: false, faulted: false, needsRecovery: true}
+                z2: {powered: false, faulted: true, needsRecovery: true}
+    UpdateStateChanged:
+      name: update_state_changed
+      summary: An offline update changed state.
+      description: >-
+        Sent once at each change of an offline update's state: an artifact
+        uploaded, its install started and ended, a reboot scheduled, and how
+        the boot after the reboot went. The outcome of that boot is sent while
+        the instrument starts, usually before any client has connected: the
+        instrument's service log keeps it, and `last_outcome` on
+        `GET /updates/offline/status` reports it to a client that connects
+        later. A status read never sends it, so polling status sends nothing
+        new, and a restart that finds the same outcome does not send it again.
+        `timestamp` is when the change was seen.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: update_state_changed
+              payload:
+                $ref: '#/components/schemas/UpdateStateChangedPayload'
+            required: [event, payload]
+      examples:
+        - name: installFailed
+          summary: An install that did not complete
+          payload:
+            event: update_state_changed
+            timestamp: '2026-12-01T09:34:10Z'
+            source: iprep2
+            payload:
+              state: failed
+              updateId: upd_20261201_093000_abcd
+              fromVersion: 1.0.0
+              toVersion: 1.1.0
+              error:
+                errorCode: UPDATE.INSTALL_FAILED
+                domain: update
+                message: The install did not complete. The instrument keeps the version it is running.
+        - name: notCommitted
+          summary: The new version started with its motors failed, and was not committed
+          payload:
+            event: update_state_changed
+            timestamp: '2026-12-01T09:41:02Z'
+            source: iprep2
+            payload:
+              state: not_committed
+              updateId: upd_20261201_093000_abcd
+              fromVersion: 1.0.0
+              toVersion: 1.1.0
+              error:
+                errorCode: UPDATE.NOT_COMMITTED
+                domain: update
+                message: >-
+                  The new version was not committed: it started in its startup
+                  error state (motors). The next reboot returns to the previous
+                  version.
+                failed:
+                  - motors
+        - name: committed
+          summary: The new version started and was committed
+          payload:
+            event: update_state_changed
+            timestamp: '2026-12-01T09:41:02Z'
+            source: iprep2
+            payload:
+              state: committed
+              updateId: upd_20261201_093000_abcd
+              fromVersion: 1.0.0
+              toVersion: 1.1.0
+              error: null
+    ProtocolCreated:
+      name: protocol_created
+      summary: A protocol was created.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: protocol_created
+              payload:
+                $ref: '#/components/schemas/ProtocolDefinitionPayload'
+            required: [event, payload]
+    ProtocolUpdated:
+      name: protocol_updated
+      summary: A new version of a protocol was stored.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: protocol_updated
+              payload:
+                $ref: '#/components/schemas/ProtocolUpdatedPayload'
+            required: [event, payload]
+    LiquidClassCreated:
+      name: liquid_class_created
+      summary: A user liquid class was created.
+      description: >-
+        Sent after `POST /liquid-classes` has stored the class, and never for a
+        refused request. A run already going does not use it.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: liquid_class_created
+              payload:
+                $ref: '#/components/schemas/LiquidClassPayload'
+            required: [event, payload]
+    LiquidClassUpdated:
+      name: liquid_class_updated
+      summary: A user liquid class was replaced.
+      description: >-
+        Sent after `PUT /liquid-classes/{liquid_class_id}` has stored the new
+        class, and never for a refused request. Carries the whole class, so a
+        client replaces what it holds. A run already going keeps the class it
+        started with.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: liquid_class_updated
+              payload:
+                $ref: '#/components/schemas/LiquidClassPayload'
+            required: [event, payload]
+    LiquidClassDeleted:
+      name: liquid_class_deleted
+      summary: A user liquid class was deleted.
+      description: >-
+        Sent after `DELETE /liquid-classes/{liquid_class_id}` has removed the
+        class, and never for a refused request. Every later read of it answers
+        404. A run already going keeps the class it started with.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: liquid_class_deleted
+              payload:
+                $ref: '#/components/schemas/LiquidClassDeletedPayload'
+            required: [event, payload]
+    LedStateChanged:
+      name: led_state_changed
+      summary: The status LED changed state.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: led_state_changed
+              payload:
+                $ref: '#/components/schemas/LedStateChangedPayload'
+            required: [event, payload]
+    DownLightChanged:
+      name: down_light_changed
+      summary: >-
+        What the down light shows was changed, by `PUT /system/down-light` or
+        by the factory clean. Not sent for a write that changes nothing.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: down_light_changed
+              payload:
+                $ref: '#/components/schemas/DownLightChangedPayload'
+            required: [event, payload]
+    UptimeTick:
+      name: uptime_tick
+      summary: A periodic heartbeat carrying the instrument's uptime.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: uptime_tick
+              payload:
+                $ref: '#/components/schemas/UptimeTickPayload'
+            required: [event, payload]
+    RunInterventionRequested:
+      name: run_intervention_requested
+      summary: A script is waiting for an operator decision.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: run_intervention_requested
+              payload:
+                $ref: '#/components/schemas/InterventionRequestPayload'
+            required: [event, payload]
+    RunInterventionResolved:
+      name: run_intervention_resolved
+      description: >-
+        An intervention was resolved and its action handed back to the waiting
+        script. Also sent, with `action: abort`, when the run is aborted while
+        it waits: the script is released without a decision and the run stops,
+        which is the abort's doing, not the action's.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: run_intervention_resolved
+              payload:
+                $ref: '#/components/schemas/InterventionDecisionPayload'
+            required: [event, payload]
+    MotorMoveStarted:
+      name: motor_move_started
+      summary: A motor move began.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: motor_move_started
+              payload:
+                $ref: '#/components/schemas/MotorMovePayloadBase'
+            required: [event, payload]
+    MotorMoveCompleted:
+      name: motor_move_completed
+      summary: A motor move finished.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: motor_move_completed
+              payload:
+                $ref: '#/components/schemas/MotorMoveCompletedPayload'
+            required: [event, payload]
+    MotorMoveFailed:
+      name: motor_move_failed
+      summary: A motor move failed.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: motor_move_failed
+              payload:
+                $ref: '#/components/schemas/MotorMoveFailedPayload'
+            required: [event, payload]
+    MotorMoveCancelled:
+      name: motor_move_cancelled
+      summary: A motor move was cancelled before it finished.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: motor_move_cancelled
+              payload:
+                $ref: '#/components/schemas/MotorMoveCancelledPayload'
+            required: [event, payload]
+    ComponentVolumeAspirated:
+      name: component_volume_aspirated
+      description: |
+        Emitted for **every** plunger volume drawn in by a compound operation at a component
+        location — not only the requested transfer volume. Blowout preload, transport air
+        gaps and liquid-level-detection primes are all reported here.
+
+        Read `medium` before accumulating: a consumer tracking how much liquid left a well
+        must filter to `medium: liquid`, otherwise air volumes will be counted as liquid.
+        `purpose` gives the specific reason for the move.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: component_volume_aspirated
+              payload:
+                $ref: '#/components/schemas/ComponentVolumePayloadBase'
+            required: [event, payload]
+    ComponentVolumeDispensed:
+      name: component_volume_dispensed
+      description: |
+        Emitted for **every** plunger volume pushed out by a compound operation at a component
+        location — not only the requested transfer volume. Blowout purge, transport air gap
+        venting and liquid-level-detection prime unwinding are all reported here.
+
+        A dispense's liquid and its blowout air leave in one plunger stroke when the
+        operation has no settle delay after the dispense and the blowout rate is the
+        dispense rate, and in two strokes otherwise. Either way two events are sent, the
+        liquid's and then one with `purpose: blowout`, each with its own volume.
+
+        Read `medium` before accumulating: a consumer tracking how much liquid entered a well
+        must filter to `medium: liquid`, otherwise air volumes will be counted as liquid.
+        `purpose` gives the specific reason for the move — note in particular that
+        `conditioning` and `residual` dispenses go back into the **source** well, not a
+        transfer target.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: component_volume_dispensed
+              payload:
+                $ref: '#/components/schemas/ComponentVolumePayloadBase'
+            required: [event, payload]
+    TipPickup:
+      name: tip_pickup
+      description: |
+        Emitted once per channel that successfully picked up a tip, after the channel has
+        both engaged the tip and withdrawn with it still attached. A channel that failed
+        either check produces no event.
+
+        This reports the deck position a tip came *from*. `tip_present_change` reports the
+        channel's tip sensor changing state and carries no location; correlate the two by
+        `channelId`.
+
+        The reported position is marked consumed as part of the pickup, so it will not be
+        picked from again unless a later `tip_eject` returns a tip to it with reuse
+        allowed — see `consumed` on `tip_eject`.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: tip_pickup
+              payload:
+                $ref: '#/components/schemas/TipPickupPayload'
+            required: [event, payload]
+    TipEject:
+      name: tip_eject
+      description: |
+        Emitted once per channel whose tip was ejected, after the eject succeeds.
+
+        For a `return_to_source` eject this reports the rack position the tip was actually
+        placed in, which is only the position it was picked up from under
+        `returnTargetMode: tracked_source` — see that field. Ejects are planned in groups
+        of channels that can move together and fall back to one channel at a time when a
+        group turns out not to be co-executable; the event is emitted per channel from the
+        path that ran, so the reported positions always match where tips went.
+
+        For an `in_place` eject the tip is dropped at the channel's current position and
+        the location fields are null.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/EventEnvelope'
+          - type: object
+            properties:
+              event:
+                type: string
+                const: tip_eject
+              payload:
+                $ref: '#/components/schemas/TipEjectPayload'
+            required: [event, payload]
+    PressureCaptureStarted:
+      name: pressure.capture_started.v1
+      summary: A pressure capture began.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/SensorCaptureStartedBase'
+          - type: object
+            properties:
+              type:
+                type: string
+                const: pressure.capture_started.v1
+              sensorType:
+                type: string
+                const: pressure
+            required: [type, sensorType]
+    PressureBatch:
+      name: pressure.batch.v1
+      summary: A batch of samples from a pressure capture.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/SensorCaptureBatchBase'
+          - type: object
+            properties:
+              type:
+                type: string
+                const: pressure.batch.v1
+              sensorType:
+                type: string
+                const: pressure
+            required: [type, sensorType]
+    PressureCaptureComplete:
+      name: pressure.capture_complete.v1
+      summary: "A pressure capture ended; `outcome` says how."
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/SensorCaptureTerminalBase'
+          - type: object
+            properties:
+              type:
+                type: string
+                const: pressure.capture_complete.v1
+              sensorType:
+                type: string
+                const: pressure
+            required: [type, sensorType]
+    PressureCaptureFailed:
+      name: pressure.capture_failed.v1
+      summary: A pressure capture failed.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/SensorCaptureTerminalBase'
+          - type: object
+            properties:
+              type:
+                type: string
+                const: pressure.capture_failed.v1
+              sensorType:
+                type: string
+                const: pressure
+            required: [type, sensorType]
+    CapacitiveCaptureStarted:
+      name: capacitive.capture_started.v1
+      summary: A capacitive capture began.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/SensorCaptureStartedBase'
+          - type: object
+            properties:
+              type:
+                type: string
+                const: capacitive.capture_started.v1
+              sensorType:
+                type: string
+                const: capacitive
+            required: [type, sensorType]
+    CapacitiveBatch:
+      name: capacitive.batch.v1
+      summary: A batch of samples from a capacitive capture.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/SensorCaptureBatchBase'
+          - type: object
+            properties:
+              type:
+                type: string
+                const: capacitive.batch.v1
+              sensorType:
+                type: string
+                const: capacitive
+            required: [type, sensorType]
+    CapacitiveCaptureComplete:
+      name: capacitive.capture_complete.v1
+      summary: "A capacitive capture ended; `outcome` says how."
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/SensorCaptureTerminalBase'
+          - type: object
+            properties:
+              type:
+                type: string
+                const: capacitive.capture_complete.v1
+              sensorType:
+                type: string
+                const: capacitive
+            required: [type, sensorType]
+    CapacitiveCaptureFailed:
+      name: capacitive.capture_failed.v1
+      summary: A capacitive capture failed.
+      payload:
+        allOf:
+          - $ref: '#/components/schemas/SensorCaptureTerminalBase'
+          - type: object
+            properties:
+              type:
+                type: string
+                const: capacitive.capture_failed.v1
+              sensorType:
+                type: string
+                const: capacitive
+            required: [type, sensorType]
