@@ -16,7 +16,7 @@ the same version number. The current skill is built for:
 <!-- versions -->
 | Instrument software | REST API | Scripting API | Events |
 | --- | --- | --- | --- |
-| 1.0.0-rc13 | 0.41.0 | 0.23.0 | 4.0.0 |
+| 1.0.0 | 1.41.0 | 1.23.0 | 4.0.0 |
 <!-- /versions -->
 
 `GET /api/v1/system/info` reports what an instrument runs. If the scripting API version differs

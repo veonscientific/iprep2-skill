@@ -1,7 +1,7 @@
 openapi: 3.0.0
 info:
   title: i.prep 2 API
-  version: 0.41.0
+  version: 1.41.0
   description: |
     REST API for interacting with the i.prep 2 liquid handler platform.
 
@@ -3104,10 +3104,10 @@ paths:
                         system_version: 1.0.0
                         system_build: '20260101-120000'
                         app_version: 1.0.0
-                        api_version: 0.8.0
+                        api_version: 1.41.0
                         api_path_version: v1
-                        script_api_version: 0.8.0
-                        events_version: 1.3.1
+                        script_api_version: 1.23.0
+                        events_version: 4.0.0
                         motor_firmware: 0.5.0
                       simulation:
                         simulated: false
